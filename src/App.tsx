@@ -7,7 +7,10 @@ import {
   loadFoodItems,
   saveFoodItem,
   updateFoodItem,
+  markFoodItemConsumed,
+  removeFoodItem,
 } from './lib/foodItems'
+
 import { supabase } from './lib/supabase'
 import type {
   FoodItemInput,
@@ -36,6 +39,18 @@ function InventoryApp() {
 
   const [editingItem, setEditingItem] =
     useState<FoodItemRecord | null>(null)
+
+  const [openMenuId, setOpenMenuId] =
+    useState<string | null>(null)
+
+  const [pendingAction, setPendingAction] =
+    useState<{
+      item: FoodItemRecord
+      type: 'consume' | 'remove'
+    } | null>(null)
+
+  const [actionBusy, setActionBusy] = useState(false)
+  const [actionError, setActionError] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -100,6 +115,48 @@ function InventoryApp() {
     setPage('inventory')
     void refreshItems()
   }
+
+  function requestItemAction(
+    item: FoodItemRecord,
+    type: 'consume' | 'remove'
+  ) {
+    setOpenMenuId(null)
+    setActionError('')
+    setPendingAction({ item, type })
+  }
+
+  function cancelItemAction() {
+    if (actionBusy) return
+
+    setPendingAction(null)
+    setActionError('')
+  }
+  
+    async function confirmItemAction() {
+      if (!pendingAction || actionBusy) return
+
+      setActionBusy(true)
+      setActionError('')
+
+      try {
+        if (pendingAction.type === 'consume') {
+          await markFoodItemConsumed(pendingAction.item)
+        } else {
+          await removeFoodItem(pendingAction.item.id)
+        }
+
+        setPendingAction(null)
+        await refreshItems()
+      } catch (cause) {
+        setActionError(
+          cause instanceof Error
+            ? cause.message
+            : 'Could not complete the action. Please try again.'
+        )
+      } finally {
+        setActionBusy(false)
+      }
+    }
 
   async function handleSignOut() {
     setSignOutError('')
@@ -218,17 +275,59 @@ function InventoryApp() {
                         ? 'item'
                         : 'items'}
                     </span>
-                  <button
-                    type="button"
-                    className="edit-item-button"
-                    aria-label={`Edit ${item.name}`}
-                    onClick={() => {
-                      setEditingItem(item)
-                      setPage('edit')
-                    }}
-                  >
-                    Edit
-                  </button>
+                  
+                    <div className="item-actions">
+                      <button
+                        type="button"
+                        className="edit-item-button"
+                        aria-label={`Edit ${item.name}`}
+                        onClick={() => {
+                          setOpenMenuId(null)
+                          setEditingItem(item)
+                          setPage('edit')
+                        }}
+                      >
+                        Edit
+                      </button>
+
+                      <button
+                        type="button"
+                        className="item-menu-trigger"
+                        aria-label={`More actions for ${item.name}`}
+                        aria-expanded={openMenuId === item.id}
+                        aria-controls={`item-actions-${item.id}`}
+                        onClick={() =>
+                          setOpenMenuId((current) =>
+                            current === item.id ? null : item.id
+                          )
+                        }
+                      >
+                        ⋮
+                      </button>
+
+                      {openMenuId === item.id && (
+                        <div
+                          id={`item-actions-${item.id}`}
+                          className="item-actions-menu"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => requestItemAction(item, 'consume')}
+                          >
+                            Consume 1
+                          </button>
+
+                          <button
+                            type="button"
+                            className="remove-menu-option"
+                            onClick={() => requestItemAction(item, 'remove')}
+                          >
+                            Remove Item
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
                   </li>
                 ))}
               </ul>
@@ -258,9 +357,79 @@ function InventoryApp() {
             </p>
           </>
         )}
-      </main>
+
+        </main>
+
+        {pendingAction && (
+          <div className="action-dialog-backdrop">
+            <section
+              className="action-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="action-dialog-title"
+              aria-describedby="action-dialog-description"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  cancelItemAction()
+                }
+              }}
+            >
+              <h2 id="action-dialog-title">
+                {pendingAction.type === 'consume'
+                  ? 'Consume 1 item?'
+                  : 'Remove Item?'}
+              </h2>
+
+              <p id="action-dialog-description">
+                {pendingAction.type === 'consume'
+                  ? `Consume one "${pendingAction.item.name}"? ${
+                      pendingAction.item.quantity > 1
+                        ? `${pendingAction.item.quantity - 1} will remain in inventory.`
+                        : 'This is the last one. It will be removed from active inventory.'
+                    }`
+                  : `Permanently remove "${pendingAction.item.name}"? This action cannot be undone.`}
+              </p>
+
+              {actionError && (
+                <p className="field-error" role="alert">
+                  {actionError}
+                </p>
+              )}
+
+              <div className="action-dialog-buttons">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={cancelItemAction}
+                  disabled={actionBusy}
+                  autoFocus
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  className={
+                    pendingAction.type === 'remove'
+                      ? 'danger-button'
+                      : 'primary-button'
+                  }
+                  onClick={() => void confirmItemAction()}
+                  disabled={actionBusy}
+                >
+                  {actionBusy
+                    ? 'Working...'
+                    : pendingAction.type === 'consume'
+                      ? 'Confirm'
+                      : 'Remove'}
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
 
       <nav className="bottom-nav" aria-label="App sections">
+
         <button
           type="button"
           className={page === 'inventory' ? 'active-tab' : ''}

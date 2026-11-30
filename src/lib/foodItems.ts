@@ -35,6 +35,7 @@ export async function loadFoodItems(): Promise<FoodItemRecord[]> {
   const { data, error } = await supabase
     .from('food_items')
     .select('*')
+    .is('consumed_at', null)
     .order('created_at', { ascending: false })
 
   if (error) {
@@ -100,3 +101,78 @@ export async function updateFoodItem(
     )
   }
 }
+
+export async function markFoodItemConsumed(
+  item: FoodItemRecord
+): Promise<void> {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser()
+
+  if (authError || !user) {
+    throw new Error('Please sign in again to manage food.')
+  }
+
+  if (!Number.isSafeInteger(item.quantity) || item.quantity < 1) {
+    throw new Error('Invalid remaining quantity.')
+  }
+
+  const changes =
+    item.quantity > 1
+      ? { quantity: item.quantity - 1 }
+      : { consumed_at: new Date().toISOString() }
+
+  const { data, error } = await supabase
+    .from('food_items')
+    .update(changes)
+    .eq('id', item.id)
+    .eq('user_id', user.id)
+    .eq('quantity', item.quantity)
+    .is('consumed_at', null)
+    .select('id')
+    .maybeSingle()
+
+  if (error) {
+    throw new Error(`Could not consume food: ${error.message}`)
+  }
+
+  if (!data) {
+    throw new Error(
+      'Inventory changed or the item is no longer available. Refresh and try again.'
+    )
+  }
+}
+
+export async function removeFoodItem(
+  id: string
+): Promise<void> {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser()
+
+  if (authError || !user) {
+    throw new Error('Please sign in again to manage food.')
+  }
+
+  const { data, error } = await supabase
+    .from('food_items')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .is('consumed_at', null)
+    .select('id')
+    .maybeSingle()
+
+  if (error) {
+    throw new Error(`Could not remove food: ${error.message}`)
+  }
+
+  if (!data) {
+    throw new Error(
+      'Food item not found or you do not have permission to remove it.'
+    )
+  }
+}
+
