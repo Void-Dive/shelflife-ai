@@ -36,7 +36,9 @@ export async function loadFoodItems(): Promise<FoodItemRecord[]> {
     .from('food_items')
     .select('*')
     .is('consumed_at', null)
-    .order('created_at', { ascending: false })
+    .order('recorded_date', { ascending: true })
+    .order('name', { ascending: true })
+
 
   if (error) {
     throw new Error(`Could not load inventory: ${error.message}`)
