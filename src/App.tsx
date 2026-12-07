@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import AddFoodForm from './components/AddFoodForm'
 import AuthForm from './components/AuthForm'
+import ScanDateScreen from './components/ScanDateScreen'
 import {
   loadFoodItems,
   saveFoodItem,
@@ -35,7 +36,7 @@ function InventoryApp() {
   const [loadError, setLoadError] = useState('')
   const [signOutError, setSignOutError] = useState('')
   const [page, setPage] =
-    useState<'inventory' | 'add' | 'edit'>('inventory')
+    useState<'inventory' | 'add' | 'edit' | 'scan'>('inventory')
 
   const [editingItem, setEditingItem] =
     useState<FoodItemRecord | null>(null)
@@ -180,13 +181,15 @@ function InventoryApp() {
           >
             Sign out
           </button>
-        </div>
+        </div>  
         <h1>
           {page === 'add'
             ? 'Add food'
             : page === 'edit'
               ? 'Edit food'
-              : 'Inventory'}
+              : page === 'scan'
+                ? 'Scan a date'
+                : 'Inventory'}
         </h1>
       </header>
 
@@ -211,6 +214,11 @@ function InventoryApp() {
                 setEditingItem(null)
                 setPage('inventory')
               }}
+            />
+          ) : page === 'scan' ? (
+            <ScanDateScreen
+              onCancel={() => setPage('inventory')}
+              onManualEntry={() => setPage('add')}
             />
           ) : (
           <>
@@ -345,7 +353,7 @@ function InventoryApp() {
               <button
                 className="secondary-button"
                 type="button"
-                disabled
+                onClick={() => setPage('scan')}
               >
                 Scan a date
               </button>
