@@ -128,9 +128,71 @@ export default function ScanDateScreen({
         </button>
       )}
 
-      <p className="development-note">
-        AI text recognition will be added in a later task.
-      </p>
+     {previewUrl && (
+        <div className="scan-recognition-design">
+          <div className="scan-actions">
+            <button type="button" disabled>
+              Recognize Text
+            </button>
+          </div>
+
+          <p className="development-note">
+            Recognition preview: extracted text and suggested
+            dates will appear here for your review.
+            Nothing will be saved automatically.
+          </p>
+          <div className="scan-preview">
+            <div>
+              <h3>Example recognition result</h3>
+              <p>UI prototype only — no image has been analyzed.</p>
+
+              <p>
+                <strong>Recognized text:</strong>
+                {' '}BEST BY 12/18/2026
+              </p>
+
+              <p>
+                <strong>Suggested date:</strong>
+                {' '}December 18, 2026
+              </p>
+
+              <p>
+                Please verify the suggested date before
+                adding it to your inventory.
+              </p>
+            </div>
+          </div>
+          <details>
+            <summary>Preview other recognition states</summary>
+
+            <div className="scan-preview">
+              <div>
+                <h3>Loading</h3>
+                <p>Recognizing text from your image...</p>
+
+                <h3>Unreadable image</h3>
+                <p>
+                  No readable date was found.
+                  Try taking a clearer photo or enter the date manually.
+                </p>
+
+                <h3>Recognition error</h3>
+                <p>
+                  Text recognition failed.
+                  You can retry or enter the information manually.
+                </p>
+
+                <button type="button" disabled>
+                  Retry recognition
+                </button>
+
+                <p>Design examples only — no recognition has been performed.</p>
+              </div>
+            </div>
+          </details>
+          
+        </div>
+      )}
 
       <button
         className="cancel-button"
