@@ -13,8 +13,23 @@ export default function ScanDateScreen({
 }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
+  const selectedImageRef = useRef<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [ocrStatus, setOcrStatus] = useState<
+    'idle' | 'loading' | 'success' | 'unreadable' | 'error'
+  >('idle')
+
+  const [ocrText, setOcrText] = useState('')
+  const normalizedDateText = ocrText.replace(/\b0CT\b/gi, 'OCT')
+  const dateCandidate =
+    normalizedDateText.match(
+      /\b(?:0?[1-9]|[12]\d|3[01])\s+(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s+\d{2,4}\b/i
+    )?.[0] ??
+    normalizedDateText.match(
+      /\b(?:0?[1-9]|[12]\d|3[01])[\s/-]+(?:0?[1-9]|1[0-2])[\s/-]+\d{2,4}\b/
+    )?.[0] ??
+    null
 
   useEffect(() => {
     return () => {
@@ -39,14 +54,74 @@ export default function ScanDateScreen({
     }
 
     setError('')
+    setOcrStatus('idle')
+    setOcrText('')
+    selectedImageRef.current = file
     setPreviewUrl(URL.createObjectURL(file))
   }
 
   function clearImage() {
-    setPreviewUrl(null)
-    setError('')
+  selectedImageRef.current = null
+  setPreviewUrl(null)
+  setError('')
+  setOcrStatus('idle')
+  setOcrText('')
   }
+  
+  async function handlePaddleOCRTest() {
+    const file = selectedImageRef.current
 
+    if (!file || ocrStatus === 'loading') return
+
+    setOcrStatus('loading')
+    setOcrText('')
+
+    try {
+      const { PaddleOCR } = await import('@paddleocr/paddleocr-js')
+      
+      const ocr = await PaddleOCR.create({
+        lang: 'en',
+        ocrVersion: 'PP-OCRv6',
+
+        textDetectionModelName: 'PP-OCRv6_small_det',
+        textDetectionModelAsset: {
+          url: '/ocr-models/PP-OCRv6_small_det_onnx_infer.tar',
+        },
+
+        textRecognitionModelName: 'PP-OCRv6_small_rec',
+        textRecognitionModelAsset: {
+          url: '/ocr-models/PP-OCRv6_small_rec_onnx_infer.tar',
+        },
+
+        ortOptions: {
+          backend: 'wasm',
+        },
+      })
+
+      try {
+        const [result] = await ocr.predict(file)
+
+        if (selectedImageRef.current !== file) return
+
+        const text = (result?.items ?? [])
+          .map(item => item.text)
+          .join('\n')
+          .trim()
+
+        console.log('PaddleOCR results:', result?.items)
+
+        setOcrText(text)
+        setOcrStatus(text ? 'success' : 'unreadable')
+      } finally {
+        await ocr.dispose()
+      }
+    } catch (error) {
+      if (selectedImageRef.current !== file) return
+
+      console.error('PaddleOCR failed:', error)
+      setOcrStatus('error')
+    }
+  }
   return (
     <section className="scan-screen">
       <h2>Photograph a food label</h2>
@@ -131,65 +206,90 @@ export default function ScanDateScreen({
      {previewUrl && (
         <div className="scan-recognition-design">
           <div className="scan-actions">
-            <button type="button" disabled>
-              Recognize Text
+            <button
+              type="button"
+              onClick={handlePaddleOCRTest}
+              disabled={ocrStatus === 'loading'}
+            >
+              {ocrStatus === 'loading'
+                ? 'Recognizing...'
+                : 'Recognize Text'}
             </button>
           </div>
 
           <p className="development-note">
-            Recognition preview: extracted text and suggested
-            dates will appear here for your review.
-            Nothing will be saved automatically.
+            Recognized text may contain mistakes.
+            Always verify dates before entering them.
+            Nothing is saved automatically.
           </p>
-          <div className="scan-preview">
-            <div>
-              <h3>Example recognition result</h3>
-              <p>UI prototype only — no image has been analyzed.</p>
 
-              <p>
-                <strong>Recognized text:</strong>
-                {' '}BEST BY 12/18/2026
-              </p>
-
-              <p>
-                <strong>Suggested date:</strong>
-                {' '}December 18, 2026
-              </p>
-
-              <p>
-                Please verify the suggested date before
-                adding it to your inventory.
-              </p>
+          {ocrStatus === 'loading' && (
+            <div className="scan-preview" role="status">
+              <p>Recognizing text from your image...</p>
             </div>
-          </div>
-          <details>
-            <summary>Preview other recognition states</summary>
+          )}
 
+          {ocrStatus === 'success' && (
             <div className="scan-preview">
               <div>
-                <h3>Loading</h3>
-                <p>Recognizing text from your image...</p>
+                <h3>Recognized text</h3>
+                <details style={{ textAlign: 'left' }}>
+                  <summary>View full recognized text</summary>
 
-                <h3>Unreadable image</h3>
+                  <pre
+                    style={{
+                      whiteSpace: 'pre-wrap',
+                      overflowWrap: 'anywhere',
+                      textAlign: 'left',
+                    }}
+                  >
+                    {ocrText}
+                  </pre>
+                </details>
+
+                {dateCandidate ? (
+                  <p>
+                    <strong>Possible date (unverified):</strong>{' '}
+                    {dateCandidate}
+                  </p>
+                ) : (
+                  <p role="status">
+                    No clear date detected.
+                    Try taking a closer photo or enter the date manually.
+                  </p>
+                )}
+
                 <p>
-                  No readable date was found.
-                  Try taking a clearer photo or enter the date manually.
+                  Review the text carefully.
+                  Enter the correct date manually if needed.
                 </p>
-
-                <h3>Recognition error</h3>
-                <p>
-                  Text recognition failed.
-                  You can retry or enter the information manually.
-                </p>
-
-                <button type="button" disabled>
-                  Retry recognition
-                </button>
-
-                <p>Design examples only — no recognition has been performed.</p>
               </div>
             </div>
-          </details>
+          )}
+
+          {ocrStatus === 'unreadable' && (
+            <div className="scan-preview" role="status">
+              <div>
+                <h3>No readable text found</h3>
+                <p>
+                  Try taking a clearer photo or
+                  enter the information manually.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {ocrStatus === 'error' && (
+            <div className="scan-preview" role="alert">
+              <div>
+                <h3>Recognition failed</h3>
+                <p>
+                  Try Recognize Text again or
+                  enter the information manually.
+                </p>
+              </div>
+            </div>
+          )}
           
         </div>
       )}

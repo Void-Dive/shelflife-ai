@@ -8,6 +8,13 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'prompt',
+      workbox: {
+        globIgnores: [
+          '**/assets/worker-entry-*.js',
+          '**/assets/ort-wasm-*.wasm',
+          '**/assets/dist-*.js',
+        ],
+      },
       manifest: {
         name: 'ShelfLife AI',
         short_name: 'ShelfLife',
