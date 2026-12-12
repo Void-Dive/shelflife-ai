@@ -67,6 +67,64 @@ export default function ScanDateScreen({
   setOcrStatus('idle')
   setOcrText('')
   }
+
+  async function optimizeImageForOCR(file: File): Promise<File> {
+    const imageUrl = URL.createObjectURL(file)
+
+    try {
+      const image = new Image()
+      image.src = imageUrl
+
+      await image.decode()
+
+      // Limit large photographs to 1600 pixels.
+      const maxDimension = 1600
+
+      const scale = Math.min(
+        1,
+        maxDimension / Math.max(image.naturalWidth, image.naturalHeight)
+      )
+
+      const width = Math.max(1, Math.round(image.naturalWidth * scale))
+      const height = Math.max(1, Math.round(image.naturalHeight * scale))
+
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+
+      const context = canvas.getContext('2d')
+
+      if (!context) {
+        throw new Error('Could not prepare image for recognition.')
+      }
+
+      context.drawImage(image, 0, 0, width, height)
+
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (result) => {
+            if (result) {
+              resolve(result)
+            } else {
+              reject(new Error('Image optimization failed.'))
+            }
+          },
+          'image/jpeg',
+          0.85
+        )
+      })
+
+      // Release the temporary canvas memory.
+      canvas.width = 0
+      canvas.height = 0
+
+      return new File([blob], 'optimized-label.jpg', {
+        type: 'image/jpeg',
+      })
+    } finally {
+      URL.revokeObjectURL(imageUrl)
+    }
+  }
   
   async function handlePaddleOCRTest() {
     const file = selectedImageRef.current
@@ -77,6 +135,7 @@ export default function ScanDateScreen({
     setOcrText('')
 
     try {
+      const optimizedFile = await optimizeImageForOCR(file)
       const { PaddleOCR } = await import('@paddleocr/paddleocr-js')
       
       const ocr = await PaddleOCR.create({
@@ -99,7 +158,7 @@ export default function ScanDateScreen({
       })
 
       try {
-        const [result] = await ocr.predict(file)
+        const [result] = await ocr.predict(optimizedFile)
 
         if (selectedImageRef.current !== file) return
 
