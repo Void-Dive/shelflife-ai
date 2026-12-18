@@ -9,6 +9,7 @@ type Props = {
   onSave: (item: FoodItemInput) => void | Promise<void>
   onCancel: () => void
   initialItem?: FoodItemInput
+  initialDate?: string
 }
 
 type FieldErrors = Partial<
@@ -27,9 +28,13 @@ export default function AddFoodForm({
   onSave,
   onCancel,
   initialItem,
+  initialDate,
 }: Props) {
   const [form, setForm] = useState<FoodItemInput>(
-    initialItem ?? initialValues
+    initialItem ?? {
+      ...initialValues,
+      recordedDate: initialDate ?? '',
+    }
   )
   const [errors, setErrors] = useState<FieldErrors>({})
   const [saveError, setSaveError] = useState('')

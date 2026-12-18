@@ -1,15 +1,88 @@
-
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
+
+type DateSuggestion = {
+  iso: string
+  label: string
+}
+
+const monthNames = [
+  'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
+  'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC',
+]
+
+function findPrintedDate(text: string): string | null {
+  const normalized = text.replace(/\b0CT\b/gi, 'OCT')
+  return (
+    normalized.match(
+      /\b(?:0?[1-9]|[12]\d|3[01])\s+(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s+\d{2,4}\b/i
+    )?.[0] ??
+    normalized.match(
+      /\b(?:0?[1-9]|[12]\d|3[01])[\s/-]+(?:0?[1-9]|[12]\d|3[01])[\s/-]+\d{2,4}\b/
+    )?.[0] ??
+    null
+  )
+}
+
+function expandYear(value: string): number {
+  const year = Number(value)
+  // A two-digit printed year is tentative until the user checks the label.
+  return value.length === 2 ? (year >= 70 ? 1900 + year : 2000 + year) : year
+}
+
+function validDateIso(year: number, month: number, day: number): string | null {
+  if (year < 1900 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) return null
+  const parsed = new Date(Date.UTC(year, month - 1, day, 12))
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) return null
+  return `${year.toString().padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+function getDateSuggestions(candidate: string | null): DateSuggestion[] {
+  if (!candidate) return []
+
+  const named = candidate.match(/^(\d{1,2})\s+([A-Z]{3})\s+(\d{2,4})$/i)
+  if (named) {
+    const month = monthNames.indexOf(named[2].toUpperCase()) + 1
+    const iso = validDateIso(expandYear(named[3]), month, Number(named[1]))
+    return iso ? [{ iso, label: 'Suggested date' }] : []
+  }
+
+  const numeric = candidate.match(/^(\d{1,2})[\s/-]+(\d{1,2})[\s/-]+(\d{2,4})$/)
+  if (!numeric) return []
+
+  const first = Number(numeric[1])
+  const second = Number(numeric[2])
+  const year = expandYear(numeric[3])
+  const options: DateSuggestion[] = []
+
+  const monthFirst = validDateIso(year, first, second)
+  const dayFirst = validDateIso(year, second, first)
+  if (monthFirst) options.push({ iso: monthFirst, label: 'Month / day / year' })
+  if (dayFirst && dayFirst !== monthFirst) options.push({ iso: dayFirst, label: 'Day / month / year' })
+
+  return options
+}
+
+function readableDate(iso: string): string {
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', {
+    month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+  })
+}
 
 type Props = {
   onCancel: () => void
   onManualEntry: () => void
+  onDateConfirmed?: (date: string) => void
 }
 
 export default function ScanDateScreen({
   onCancel,
   onManualEntry,
+  onDateConfirmed,
 }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
@@ -21,15 +94,36 @@ export default function ScanDateScreen({
   >('idle')
 
   const [ocrText, setOcrText] = useState('')
-  const normalizedDateText = ocrText.replace(/\b0CT\b/gi, 'OCT')
-  const dateCandidate =
-    normalizedDateText.match(
-      /\b(?:0?[1-9]|[12]\d|3[01])\s+(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s+\d{2,4}\b/i
-    )?.[0] ??
-    normalizedDateText.match(
-      /\b(?:0?[1-9]|[12]\d|3[01])[\s/-]+(?:0?[1-9]|1[0-2])[\s/-]+\d{2,4}\b/
-    )?.[0] ??
-    null
+  const [reviewDate, setReviewDate] = useState('')
+  const [reviewError, setReviewError] = useState('')
+  const dateCandidate = findPrintedDate(ocrText)
+  const dateSuggestions = getDateSuggestions(dateCandidate)
+
+  function handleConfirmDate() {
+    if (!reviewDate) {
+      setReviewError('Please select a date before continuing.')
+      return
+    }
+
+    const parsedDate = new Date(`${reviewDate}T12:00:00Z`)
+
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(reviewDate) ||
+      Number.isNaN(parsedDate.getTime()) ||
+      parsedDate.toISOString().slice(0, 10) !== reviewDate
+    ) {
+      setReviewError('Please enter a valid calendar date.')
+      return
+    }
+
+    if (!onDateConfirmed) {
+      setReviewError('Date confirmation is not connected yet.')
+      return
+    }
+
+    setReviewError('')
+    onDateConfirmed(reviewDate)
+  }
 
   useEffect(() => {
     return () => {
@@ -56,16 +150,20 @@ export default function ScanDateScreen({
     setError('')
     setOcrStatus('idle')
     setOcrText('')
+    setReviewDate('')
+    setReviewError('')
     selectedImageRef.current = file
     setPreviewUrl(URL.createObjectURL(file))
   }
 
   function clearImage() {
-  selectedImageRef.current = null
-  setPreviewUrl(null)
-  setError('')
-  setOcrStatus('idle')
-  setOcrText('')
+    selectedImageRef.current = null
+    setPreviewUrl(null)
+    setError('')
+    setOcrStatus('idle')
+    setOcrText('')
+    setReviewDate('')
+    setReviewError('')
   }
 
   async function optimizeImageForOCR(file: File): Promise<File> {
@@ -125,7 +223,7 @@ export default function ScanDateScreen({
       URL.revokeObjectURL(imageUrl)
     }
   }
-  
+
   async function handlePaddleOCRTest() {
     const file = selectedImageRef.current
 
@@ -133,11 +231,15 @@ export default function ScanDateScreen({
 
     setOcrStatus('loading')
     setOcrText('')
+    setReviewDate('')
+    setReviewError('')
+    setReviewDate('')
+    setReviewError('')
 
     try {
       const optimizedFile = await optimizeImageForOCR(file)
       const { PaddleOCR } = await import('@paddleocr/paddleocr-js')
-      
+
       const ocr = await PaddleOCR.create({
         lang: 'en',
         ocrVersion: 'PP-OCRv6',
@@ -170,6 +272,10 @@ export default function ScanDateScreen({
         console.log('PaddleOCR results:', result?.items)
 
         setOcrText(text)
+        const suggestions = getDateSuggestions(findPrintedDate(text))
+        // Prefill only when one calendar interpretation is possible.
+        // All suggestions still require an explicit confirmation.
+        setReviewDate(suggestions.length === 1 ? suggestions[0].iso : '')
         setOcrStatus(text ? 'success' : 'unreadable')
       } finally {
         await ocr.dispose()
@@ -181,6 +287,7 @@ export default function ScanDateScreen({
       setOcrStatus('error')
     }
   }
+
   return (
     <section className="scan-screen">
       <h2>Photograph a food label</h2>
@@ -220,15 +327,15 @@ export default function ScanDateScreen({
         onChange={handleImageChange}
         style={{ display: 'none' }}
       />
-      
-        <input
+
+      <input
         ref={cameraInputRef}
         type="file"
         accept="image/*"
         capture="environment"
         onChange={handleImageChange}
         style={{ display: 'none' }}
-        />
+      />
 
       {error && (
         <p className="field-error" role="alert">
@@ -236,12 +343,12 @@ export default function ScanDateScreen({
         </p>
       )}
 
-      <div className="scan-actions"> 
+      <div className="scan-actions">
         <button
-        type="button"
-        onClick={() => cameraInputRef.current?.click()}
+          type="button"
+          onClick={() => cameraInputRef.current?.click()}
         >
-        Take photo
+          Take photo
         </button>
 
         <button
@@ -262,7 +369,7 @@ export default function ScanDateScreen({
         </button>
       )}
 
-     {previewUrl && (
+      {previewUrl && (
         <div className="scan-recognition-design">
           <div className="scan-actions">
             <button
@@ -318,6 +425,77 @@ export default function ScanDateScreen({
                   </p>
                 )}
 
+                {dateSuggestions.length > 1 && (
+                  <div style={{ textAlign: 'left', marginTop: '12px' }}>
+                    <p role="status">
+                      This printed date is ambiguous. Choose the correct
+                      interpretation after checking the label:
+                    </p>
+                    {dateSuggestions.map((option) => (
+                      <button
+                        key={option.iso}
+                        type="button"
+                        className="secondary-button"
+                        aria-pressed={reviewDate === option.iso}
+                        onClick={() => {
+                          setReviewDate(option.iso)
+                          setReviewError('')
+                        }}
+                        style={{ display: 'block', width: '100%', marginBottom: '8px' }}
+                      >
+                        {readableDate(option.iso)} ({option.label})
+                        {reviewDate === option.iso ? ' ✓' : ''}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {dateCandidate && dateSuggestions.length === 0 && (
+                  <p role="status">
+                    That recognized date isn't a valid calendar date.
+                    Please correct it using the date field below.
+                  </p>
+                )}
+
+                <div style={{ marginTop: '16px', textAlign: 'left' }}>
+                  <label
+                    htmlFor="review-date"
+                    style={{ display: 'block', marginBottom: '8px' }}
+                  >
+                    Review or correct date
+                  </label>
+
+                  <input
+                    id="review-date"
+                    type="date"
+                    value={reviewDate}
+                    onChange={(event) => {
+                      setReviewDate(event.target.value)
+                      setReviewError('')
+                    }}
+                    aria-invalid={Boolean(reviewError)}
+                    style={{
+                      width: '100%',
+                      padding: '12px',
+                      borderRadius: '8px',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+
+                  {reviewError && (
+                    <p className="field-error" role="alert">
+                      {reviewError}
+                    </p>
+                  )}
+                </div>
+                <button
+                  className="primary-button"
+                  type="button"
+                  onClick={handleConfirmDate}
+                >
+                  Confirm Date
+                </button>
+
                 <p>
                   Review the text carefully.
                   Enter the correct date manually if needed.
@@ -349,7 +527,7 @@ export default function ScanDateScreen({
               </div>
             </div>
           )}
-          
+
         </div>
       )}
 

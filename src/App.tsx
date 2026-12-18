@@ -37,6 +37,7 @@ function InventoryApp() {
   const [signOutError, setSignOutError] = useState('')
   const [page, setPage] =
     useState<'inventory' | 'add' | 'edit' | 'scan'>('inventory')
+  const [confirmedScanDate, setConfirmedScanDate] = useState('')
 
   const [editingItem, setEditingItem] =
     useState<FoodItemRecord | null>(null)
@@ -202,6 +203,7 @@ function InventoryApp() {
 
           {page === 'add' ? (
             <AddFoodForm
+              initialDate={confirmedScanDate}
               onSave={handleSave}
               onCancel={() => setPage('inventory')}
             />
@@ -218,7 +220,14 @@ function InventoryApp() {
           ) : page === 'scan' ? (
             <ScanDateScreen
               onCancel={() => setPage('inventory')}
-              onManualEntry={() => setPage('add')}
+              onManualEntry={() => {
+                setConfirmedScanDate('')
+                setPage('add')
+              }}
+              onDateConfirmed={(date) => {
+                setConfirmedScanDate(date)
+                setPage('add')
+              }}
             />
           ) : (
           <>
@@ -345,7 +354,10 @@ function InventoryApp() {
               <button
                 className="primary-button"
                 type="button"
-                onClick={() => setPage('add')}
+                onClick={() => {
+                  setConfirmedScanDate('')
+                  setPage('add')
+                }}
               >
                 + Add food
               </button>
@@ -449,7 +461,10 @@ function InventoryApp() {
         <button
           type="button"
           className={page === 'add' ? 'active-tab' : ''}
-          onClick={() => setPage('add')}
+          onClick={() => {
+            setConfirmedScanDate('')
+            setPage('add')
+          }}
         >
           Add
         </button>
